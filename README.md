@@ -1,6 +1,6 @@
-# Mafia Labs - OpenCode Skills
+# Mafia Labs -  Skills
 
-Welcome to the **Mafia Labs OpenCode Skills** repository. This project serves as a centralized hub for custom skills designed to enhance the capabilities, discipline, and execution safety of AI coding agents running in OpenCode and similar environments.
+Welcome to the **Mafia Labs Skills** repository. This project serves as a centralized hub for custom skills designed to enhance the capabilities, discipline, and execution safety of AI coding agents running in OpenCode and similar environments.
 
 Our goal is to build tools that transform generic coding models into disciplined senior engineers, capable of executing complex tasks safely and systematically.
 
