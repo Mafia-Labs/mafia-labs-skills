@@ -1,8 +1,9 @@
-# Mafia Labs -  Skills
+# Mafia Labs Skills
 
-Welcome to the **Mafia Labs Skills** repository. This project serves as a centralized hub for custom skills designed to enhance the capabilities, discipline, and execution safety of AI coding agents running in OpenCode and similar environments.
+Welcome to the **Mafia Labs Skills** repository. This project serves as a centralized hub for custom skills, workflows, and tools designed to enhance the capabilities of AI assistants, optimize open-source resources, and improve AI tooling across the board. 
 
-Our goal is to build tools that transform generic coding models into disciplined senior engineers, capable of executing complex tasks safely and systematically.
+
+Our goal is to build tools that align with the **Mafia Labs philosophy**: creating high-leverage, practical solutions that transform generic models into specialized, highly effective systems. Whether it's for OpenCode, Claude, Cursor, or other AI-driven environments, these skills are built to execute complex tasks safely and systematically.
 
 ## 🚀 Available Skills
 
@@ -13,19 +14,19 @@ Execute frontier-AI implementation plans safely inside OpenCode using non-fronti
 
 ## 📦 How to Install
 
-You can easily integrate these skills into your local OpenCode environment:
+Integration depends on the target environment (OpenCode, Claude, Cursor, etc.). For most skills, you can integrate them as follows:
 
 1. Clone this repository or download the specific skill folder you need.
-2. Move the chosen skill folder into your OpenCode skills directory (typically `~/.config/opencode/skills/`).
-3. Ensure the folder contains the required `SKILL.md` file.
+2. Follow the specific instructions inside the skill's `SKILL.md` or `README.md`.
+3. For OpenCode specifically, move the chosen skill folder into your OpenCode skills directory (typically `~/.config/opencode/skills/`).
 
-**Example Installation:**
+**Example OpenCode Installation:**
 ```bash
 cp -r frontier-plan-opencode-executor ~/.config/opencode/skills/
 ```
 
 ## 🤝 Contributing
-We welcome improvements to our skills! Feel free to submit Pull Requests to improve verification heuristics, add new use cases, or expand our collection of specialized agent workflows.
+We welcome improvements to our skills! Feel free to submit Pull Requests to improve verification heuristics, add new use cases, expand our collection of specialized workflows, or share new skills that align with the Mafia Labs philosophy.
 
 ## 📄 License
 All skills in this repository are open source and provided under the MIT License unless stated otherwise.
