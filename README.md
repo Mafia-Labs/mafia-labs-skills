@@ -10,6 +10,9 @@ Our goal is to build tools that align with the **Mafia Labs philosophy**: creati
 ### [Frontier Plan OpenCode Executor](./frontier-plan-opencode-executor)
 Execute frontier-AI implementation plans safely inside OpenCode using non-frontier coding models (DeepSeek v4 Pro, GPT-4o, Gemini Flash, etc.). This skill forces the agent to reality-check the repository, execute incrementally, verify after every step, and inspect diffs, preventing the classic "thrashing" and scope creep of small models attempting large PRs.
 
+### [Repo First Defense](./repo-first-defense)
+Defensive audit skill for AI-native repositories. Use it to check for supply chain risks, npm/pnpm malicious packages, leaked secrets, prompt injection in instructions, prompts, skills, and MCP configs, unsafe GitHub Actions setups, and general repository security hardening before production or deployment.
+
 ---
 
 ## 📦 How to Install
