@@ -254,17 +254,20 @@ def collect_gallery(work: Path, info: Path, source: Source) -> tuple[dict, dict,
     return post, specs, candidates
 
 
+def yt_command(source: Source) -> list[str]:
+    command = ["yt-dlp", "--ignore-config", "--no-cache-dir", "--no-playlist", "--no-progress",
+               "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0",
+               "--socket-timeout", "20", "--playlist-items", "1", "--match-filters", "!is_live"]
+    if source.platform == "YouTube" and shutil.which("node"):
+        command += ["--js-runtimes", "node"]
+    return command
+
+
 def yt_video(source: Source, work: Path, attempts: list[dict]) -> tuple[dict, list]:
     work.mkdir(exist_ok=True)
     code = source.code
-    command = ["yt-dlp", "--ignore-config", "--no-cache-dir", "--no-playlist", "--no-progress",
-               "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0",
-               "--socket-timeout", "20", "--write-info-json", "--format", "bv*+ba/b",
-               "--playlist-items", "1", "--match-filters", "!is_live",
-               "-o", str(work / "asset.%(ext)s")]
-    if source.platform == "YouTube" and shutil.which("node"):
-        command += ["--js-runtimes", "node"]
-    command += ["--", source.url]
+    command = [*yt_command(source), "--write-info-json", "--format", "bv*+ba/b",
+               "-o", str(work / "asset.%(ext)s"), "--", source.url]
     if invoke(command, attempts, "yt-dlp") != "ok":
         return {}, []
     info = read_json(work / "asset.info.json")

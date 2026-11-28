@@ -16,7 +16,8 @@ Defensive audit skill for AI-native repositories. Use it to check for supply cha
 ### [Media Downloader](./media-downloader)
 Download and verify photos, videos, and carousels from Instagram, X, LinkedIn,
 YouTube, and other sites with Codex. Keep the original order, media, and
-available post metadata. Use the browser session for posts that require it.
+available post metadata. Save timestamped transcripts from platform captions or
+transcribe the audio locally with Whisper.
 
 ---
 

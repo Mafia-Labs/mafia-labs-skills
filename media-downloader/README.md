@@ -33,6 +33,35 @@ Las imágenes conservan el archivo servido. El vídeo y el audio se descargan ju
 
 Los resultados completos se reutilizan si coincide su hash. Un resultado incompleto de gallery-dl conserva los archivos válidos para poder reintentar. El código de salida es 0 para completo, 2 para bloqueado, incompleto o sin recuento verificado y 1 para errores locales.
 
+## Transcripciones
+
+Si ya hay subtítulos en la plataforma, la skill los descarga sin bajar el vídeo.
+Prioriza la pista publicada por el autor en el idioma del vídeo, seguida por la
+automática original. Si no hay pista utilizable, transcribe el audio en el equipo
+con Whisper. Si ya descargaste un carrusel o una publicación con varios vídeos,
+pasa su carpeta para recuperar el audio de cada vídeo y conservar su posición.
+
+```bash
+python3 ~/.agents/skills/media-downloader/scripts/transcribe.py 'https://youtu.be/ID_DEL_VIDEO'
+python3 ~/.agents/skills/media-downloader/scripts/transcribe.py 'URL' --media-dir ./fuentes --lang es
+python3 ~/.agents/skills/media-downloader/scripts/transcribe.py ./clip.mp4
+```
+
+- Las salidas son un `TXT` con marcas de tiempo, un `VTT` y un `transcript.json`.
+  El JSON indica el origen por vídeo: pista publicada, pista automática, pista
+  importada o Whisper local. Si no hay audio o faltan piezas, el resultado lo indica.
+- Usa `--lang` para pedir una pista en un idioma o indicar el idioma del audio local.
+  Si falta la pista y el audio está en otra lengua, la skill no traduce el vídeo.
+- `--local` usa únicamente archivos guardados. Si ya obtuviste una pista VTT o SRT
+  desde el navegador, pásala con `--captions archivo.vtt`. Si YouTube muestra
+  una transcripción en la interfaz y solo puedes exportar el texto, guarda ese
+  texto con las marcas disponibles.
+- Para Whisper local instala `whisper-cpp` y FFmpeg. Si ya tienes un modelo
+  multilingüe en la caché de whisper.cpp o HyperFrames, se puede reutilizar.
+  También puedes indicar `--model /ruta/ggml-small.bin` o `MEDIA_WHISPER_MODEL`.
+  El script no instala paquetes ni descarga modelos durante la transcripción.
+  [Modelos oficiales de whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/master/models)
+
 ## Descarga desde el navegador
 
 1. Abre la publicación en la sesión ya iniciada. Registra el texto, autor y fecha cuando estén visibles. Para un carrusel, verifica todas las posiciones con los controles de la publicación y confirma dónde termina. Usa `--identify` para obtener el campo `code` que va en el manifiesto.
