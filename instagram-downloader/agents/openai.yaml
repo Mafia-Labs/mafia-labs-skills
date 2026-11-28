@@ -1,0 +1,4 @@
+interface:
+  display_name: "Descargas de Instagram"
+  short_description: "Descarga publicaciones y carruseles de Instagram"
+  default_prompt: "Descarga y verifica todos los archivos de esta publicación de Instagram."
