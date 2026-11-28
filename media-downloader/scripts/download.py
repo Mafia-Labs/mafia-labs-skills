@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download and verify the ordered media of a single Instagram publication."""
+"""Descarga y verifica las piezas multimedia de una publicación."""
 
 from __future__ import annotations
 
@@ -17,13 +17,12 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
+from sources import Source, identify
 from video_mac import ensure_mac_mp4, probe
 
 
-POST_PATH = re.compile(r"/(?:[\w.]+/)?(p|reels?|tv)/([A-Za-z0-9_-]{5,28})/?", re.ASCII)
 STAGED_NAME = re.compile(r"(\d+)-([0-9]+(?:_[0-9]+)?)\.(\w+)", re.ASCII)
 IMAGE_SUFFIX = {"mjpeg": "jpg", "png": "png", "webp": "webp", "gif": "gif", "av1": "avif", "hevc": "heic"}
 VIDEO_SUFFIX = {"mp4", "m4v", "mov", "webm", "mkv", "avi"}
@@ -31,27 +30,17 @@ ITEM_FIELDS = ["post_shortcode", "num", "media_id", "width", "height", "width_or
                "height_original", "video_url", "_ytdl_manifest_data"]
 POST_FIELDS = ["post_shortcode", "sidecar_shortcode", "count", "description", "username", "post_date", "audio_title"]
 STATUSES = {
-    "rate_limited": "Instagram ha limitado las peticiones (HTTP 429).",
-    "restricted": "Instagram ha denegado el acceso o ha solicitado una comprobación.",
-    "missing": "Instagram indica que la publicación no está disponible.",
-    "login_required": "Instagram requiere una sesión válida (HTTP 401 o redirección a inicio de sesión).",
-    "network_unavailable": "El entorno no pudo resolver o alcanzar Instagram.",
-    "temporary_error": "Instagram o el servidor multimedia no respondió a tiempo.",
+    "rate_limited": "La plataforma ha limitado las peticiones (HTTP 429).",
+    "restricted": "La plataforma ha denegado el acceso o ha solicitado una comprobación.",
+    "missing": "La plataforma indica que la publicación no está disponible.",
+    "login_required": "La plataforma requiere una sesión válida (HTTP 401 o redirección a inicio de sesión).",
+    "network_unavailable": "El entorno no pudo resolver o alcanzar la plataforma.",
+    "temporary_error": "La plataforma o el servidor multimedia no respondió a tiempo.",
     "extractor_error": "El extractor no pudo recuperar todos los archivos.",
-    "incomplete_source": "El extractor indicó que faltaban elementos en la respuesta de Instagram.",
+    "incomplete_source": "El extractor indicó que faltaban elementos en la respuesta de la plataforma.",
+    "browser_required": "Abre la publicación en el navegador e importa sus medios con --browser-bundle.",
     "ok": "El motor terminó sin errores de descarga.",
 }
-
-
-def normalize(url: str) -> tuple[str, str, str]:
-    parsed = urlsplit(url.strip())
-    match = POST_PATH.fullmatch(parsed.path)
-    if (parsed.scheme not in {"http", "https"} or parsed.netloc.lower() not in
-            {"instagram.com", "www.instagram.com", "m.instagram.com"} or not match):
-        raise ValueError("Indica una URL directa de una publicación /p/, /reel/ o /tv/ de Instagram.")
-    kind, code = match.groups()
-    kind = "reel" if kind == "reels" else kind
-    return f"https://www.instagram.com/{kind}/{code}/", kind, code
 
 
 def run(command: list[str], timeout: int = 180, env: dict | None = None) -> subprocess.CompletedProcess:
@@ -92,13 +81,13 @@ def classify(result: subprocess.CompletedProcess) -> str:
         return "restricted"
     if re.search(r"\b404\b|notfounderror|media not found|post not found", diagnostic):
         return "missing"
-    if re.search(r"\b401\b|accounts/login|login required|log in|login page|registered users|authenticationerror", diagnostic):
+    if re.search(r"\b401\b|accounts/login|login required|log(?:ged)?[ -]in|sign in|login page|registered users|authenticationerror", diagnostic):
         return "login_required"
     if re.search(r"nameresolutionerror|name or service not known|nodename nor servname|failed to resolve|network is unreachable", diagnostic):
         return "network_unavailable"
     if re.search(r"\b50[0234]\b|timed? ?out|timeout|connection reset", diagnostic):
         return "temporary_error"
-    if "missing media in post" in diagnostic:
+    if "missing media in post" in diagnostic or "media unavailable" in diagnostic:
         return "incomplete_source"
     return "ok" if result.returncode == 0 else "extractor_error"
 
@@ -134,27 +123,35 @@ def gallery_environment() -> dict | None:
     return None
 
 
-def gallery(args, url: str, work: Path, info: Path, attempts: list[dict]) -> str:
-    for path in info.glob("*.json"):
-        path.unlink()
-    processors = [
+def gallery(args, source: Source, work: Path, info: Path, attempts: list[dict]) -> str:
+    instagram = source.platform == "Instagram"
+    options = (
+        {"audio": False, "previews": False} if instagram else
+        {"quoted": False, "retweets": False, "cards": False, "size": "orig"}
+    )
+    post_fields = POST_FIELDS if instagram else ["tweet_id", "count", "content", "author", "date"]
+    item_fields = ITEM_FIELDS if instagram else ["tweet_id", "num", "filename", "duration", "type", "extension"]
+    file_key = "media_id" if instagram else "tweet_id"
+    base = "{num:02}-{" + file_key + "}"
+    options["postprocessors"] = [
         {"name": "metadata", "event": "post", "directory": str(info),
-         "filename": "post.json", "include": POST_FIELDS},
+         "filename": "post.json", "include": post_fields},
         {"name": "metadata", "event": "prepare", "directory": str(info),
-         "filename": "{num:02}-{media_id}.json", "include": ITEM_FIELDS},
+         "filename": base + ".json", "include": item_fields},
     ]
+    category = "instagram" if instagram else "twitter"
     config = {
-        "extractor": {"instagram": {"audio": False, "previews": False, "postprocessors": processors}},
+        "extractor": {category: options},
         "downloader": {"ytdl": {"forward-cookies": False}},
     }
     config_path = info / "gallery-config.json"
     write_json(config_path, config)
     command = ["gallery-dl", "--config-ignore", "--config-json", str(config_path), "--cache-file", ":memory:",
                "--retries", "0", "--http-timeout", "25", "-D", str(work),
-               "-f", "{num:02}-{media_id}.{extension}"]
+               "-f", base + ".{extension}"]
     if args.slide:
         command += ["--filter", f"num == {args.slide}"]
-    return invoke([*command, "--", url], attempts, "gallery-dl", gallery_environment())
+    return invoke([*command, "--", source.url], attempts, "gallery-dl", gallery_environment())
 
 
 def source_audio(manifest: str | None) -> bool | None:
@@ -224,15 +221,17 @@ def place(source: Path, target: Path, checksum: str, previous: dict[str, str]) -
             staged.unlink(missing_ok=True)
 
 
-def collect_gallery(work: Path, info: Path, code: str) -> tuple[dict, dict, list]:
+def collect_gallery(work: Path, info: Path, source: Source) -> tuple[dict, dict, list]:
     post = read_json(info / "post.json")
-    if post.get("post_shortcode") != code:
+    instagram = source.platform == "Instagram"
+    id_key = "post_shortcode" if instagram else "tweet_id"
+    if str(post.get(id_key)) != source.code:
         return {}, {}, []
     specs = {}
     for path in info.glob("[0-9]*.json"):
         meta = read_json(path)
         index = meta.get("num")
-        if meta.get("post_shortcode") == code and type(index) is int and index > 0:
+        if str(meta.get(id_key)) == source.code and type(index) is int and 1 <= index <= 100:
             specs[index] = meta
     candidates = []
     for path in sorted(work.iterdir()):
@@ -241,39 +240,58 @@ def collect_gallery(work: Path, info: Path, code: str) -> tuple[dict, dict, list
             continue
         index = int(match[1])
         meta = specs.get(index)
-        if meta and str(meta.get("media_id")) == match[2]:
-            kind = "video" if meta.get("video_url") else "image"
+        file_key = "media_id" if instagram else "tweet_id"
+        if meta and str(meta.get(file_key)) == match[2]:
+            is_video = bool(meta.get("video_url")) if instagram else match[3].lower() in VIDEO_SUFFIX
+            kind = "video" if is_video else "image"
+            if not instagram and meta.get("filename"):
+                meta["media_id"] = meta["filename"]
             candidates.append((index, path, kind, source_audio(meta.get("_ytdl_manifest_data")), meta))
+    if not instagram:
+        author = post.get("author") or {}
+        post.update(description=post.get("content"), username=author.get("name") or author.get("nick"),
+                    post_date=post.get("date"))
     return post, specs, candidates
 
 
-def yt_video(url: str, code: str, work: Path, attempts: list[dict]) -> tuple[dict, list]:
+def yt_video(source: Source, work: Path, attempts: list[dict]) -> tuple[dict, list]:
     work.mkdir(exist_ok=True)
+    code = source.code
     command = ["yt-dlp", "--ignore-config", "--no-cache-dir", "--no-playlist", "--no-progress",
                "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "0",
                "--socket-timeout", "20", "--write-info-json", "--format", "bv*+ba/b",
-               "--remux-video", "mp4", "-o", str(work / "%(id)s.%(ext)s"), "--", url]
+               "--playlist-items", "1", "--match-filters", "!is_live",
+               "-o", str(work / "asset.%(ext)s")]
+    if source.platform == "YouTube" and shutil.which("node"):
+        command += ["--js-runtimes", "node"]
+    command += ["--", source.url]
     if invoke(command, attempts, "yt-dlp") != "ok":
         return {}, []
-    info = read_json(work / f"{code}.info.json")
-    if info.get("id") != code or info.get("_type") in {"playlist", "multi_video"}:
+    info = read_json(work / "asset.info.json")
+    extracted_id = info.get("display_id") if source.platform == "X" else info.get("id")
+    if extracted_id != code or info.get("_type") in {"playlist", "multi_video"}:
         return {}, []
-    paths = [p for p in work.glob(f"{code}.*") if p.suffix.lower().lstrip(".") in VIDEO_SUFFIX]
+    paths = [p for p in work.glob("asset.*") if p.suffix.lower().lstrip(".") in VIDEO_SUFFIX]
     if len(paths) != 1:
         return {}, []
     expected_audio = any(
         fmt.get("acodec") not in {"none", None} for fmt in info.get("formats", [])
     ) or None
-    post = {"post_shortcode": code, "count": 1, "description": info.get("description"),
+    # A LinkedIn video extractor cannot confirm the number of other attachments.
+    count = None if source.platform == "LinkedIn" else 1
+    post = {"count": count, "title": info.get("title"), "description": info.get("description"),
             "username": info.get("uploader_id") or info.get("uploader"), "post_date": info.get("upload_date")}
-    return post, [(1, paths[0], "video", expected_audio, {})]
+    duration = info.get("duration")
+    tolerance = 1.0 if type(duration) is int else 0.3
+    return post, [(1, paths[0], "video", expected_audio,
+                   {"duration": duration, "duration_tolerance": tolerance})]
 
 
 def expected_size(post: dict, specs: dict, verify_count: int | None) -> tuple[int | None, str | None]:
     if verify_count:
         return verify_count, "confirmed_source_count"
     count = post.get("count")
-    if type(count) is not int or count < 1:
+    if type(count) is not int or not 1 <= count <= 100:
         return None, None
     # Gallery-dl may count a separate Instagram soundtrack in addition to the slides.
     if post.get("audio_title") and count != len(specs):
@@ -298,7 +316,7 @@ def import_browser(bundle: Path, staging: Path, code: str) -> tuple[dict, list, 
         if type(index) is not int or not 1 <= index <= 100 or index in seen or kind not in {"image", "video"}:
             raise ValueError("Cada posición del manifiesto debe ser única y contener una imagen o un vídeo.")
         seen.add(index)
-        meta = {"duration": item.get("duration")}
+        meta = {"duration": item.get("duration") if kind == "video" else None}
         try:
             local = Path(item["path"]).expanduser().resolve()
             if not local.is_file():
@@ -345,7 +363,8 @@ def deliver(args, folder: Path, candidates: list, previous: dict) -> tuple[list[
         try:
             properties = validate(path, kind, expected_audio)
             if expected_duration := meta.get("duration"):
-                if abs(properties["duration_seconds"] - expected_duration) > max(0.3, expected_duration * 0.002):
+                deviation = abs(properties["duration_seconds"] - expected_duration)
+                if deviation > max(meta.get("duration_tolerance", 0.3), expected_duration * 0.002):
                     raise ValueError("la duración muestra que faltan fragmentos")
         except (ValueError, OSError, TypeError, subprocess.SubprocessError):
             # Discard a corrupt cache entry so a later run can fetch it again.
@@ -400,13 +419,15 @@ def summarize(result: dict) -> None:
             print(STATUSES[result["attempts"][-1]["result"]])
 
 
-def download(args, folder: Path, cache: Path, url: str, kind: str, code: str) -> int:
+def download(args, folder: Path, cache: Path, source: Source) -> int:
+    code = source.code
     manifest = folder / "metadata.json"
     previous = read_json(manifest)
     previous_items = previous.get("items", [])
     valid_names = isinstance(previous_items, list) and all(isinstance(item, dict) and re.fullmatch(r"[0-9]{2,3}\.[a-z0-9]{2,5}", item.get("file", ""))
                       for item in previous_items)
     if manifest.exists() and (previous.get("shortcode") != code or previous.get("schema") != 1
+                              or previous.get("platform", "Instagram") != source.platform
                               or not valid_names):
         raise ValueError("El destino ya contiene otro metadata.json. Elige una carpeta distinta.")
     if previous_items and previous.get("requested_slide") != args.slide:
@@ -417,15 +438,18 @@ def download(args, folder: Path, cache: Path, url: str, kind: str, code: str) ->
             and (args.expected_count is None or args.expected_count == previous.get("expected_count"))
             and all((folder / item["file"]).is_file() and digest(folder / item["file"]) == item["sha256"]
                     for item in previous["items"])):
+        if previous.get("output") != str(folder):
+            previous["output"] = str(folder)
+            write_json(manifest, previous)
         summarize(previous)
         return 0
 
     attempts = []
-    engine = "gallery-dl"
+    engine = source.engine
     if cache.is_symlink():
         raise ValueError("La carpeta de descarga temporal no puede ser un enlace simbólico.")
     cache.mkdir(mode=0o700, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="instagram-") as metadata_dir:
+    with tempfile.TemporaryDirectory(prefix="media-downloader-") as metadata_dir:
         info = Path(metadata_dir)
         if args.browser_bundle:
             engine = "browser"
@@ -433,16 +457,23 @@ def download(args, folder: Path, cache: Path, url: str, kind: str, code: str) ->
             specs, state = {}, "ok"
             attempts.append({"engine": engine, "result": state})
         else:
-            import_errors = []
-            state = gallery(args, url, cache, info, attempts)
-            post, specs, candidates = collect_gallery(cache, info, code)
-            if (not post and state in {"ok", "extractor_error"} and kind in {"reel", "tv"}
-                    and args.expected_count in {None, 1} and args.slide in {None, 1} and shutil.which("yt-dlp")):
-                post, candidates = yt_video(url, code, info / "yt-dlp", attempts)
-                if candidates:
-                    engine, state = "yt-dlp", "ok"
-                else:
+            post, specs, candidates, import_errors = {}, {}, [], []
+            if engine == "gallery-dl":
+                state = gallery(args, source, cache, info, attempts)
+                post, specs, candidates = collect_gallery(cache, info, source)
+                single_video = ((source.kind in {"reel", "tv"} and args.expected_count in {None, 1})
+                                or (source.platform == "X" and args.expected_count == 1))
+                if (not post and state in {"ok", "extractor_error"} and single_video
+                        and args.slide in {None, 1} and shutil.which("yt-dlp")):
+                    engine = "yt-dlp"
+                    post, candidates = yt_video(source, info / "yt-dlp", attempts)
                     state = attempts[-1]["result"]
+            elif engine == "yt-dlp":
+                post, candidates = yt_video(source, info / "yt-dlp", attempts)
+                state = attempts[-1]["result"]
+            else:
+                state = "browser_required"
+                attempts.append({"engine": engine, "result": state})
         items, errors = deliver(args, folder, candidates, previous)
         errors.extend(import_errors)
 
@@ -479,10 +510,11 @@ def download(args, folder: Path, cache: Path, url: str, kind: str, code: str) ->
             if old.name not in retained and old.is_file() and digest(old) == item["sha256"]:
                 old.unlink()
     result = {
-        "schema": 1, "shortcode": code, "original_url": args.url, "url": url,
+        "schema": 1, "shortcode": code, "platform": source.platform, "url": source.url,
+        "original_url": args.url if source.platform == "Instagram" else source.url,
         "output": str(folder), "status": status, "engine": engine, "requested_slide": args.slide,
         "expected_count": count, "count_source": count_source, "missing_indices": sorted(set(target) - set(positions)),
-        "caption": post.get("description"), "author": post.get("username"), "published_at": published_at(post.get("post_date")),
+        "title": post.get("title"), "caption": post.get("description"), "author": post.get("username"), "published_at": published_at(post.get("post_date")),
         "mac": args.mac, "attempts": attempts, "items": items, "errors": errors,
     }
     write_json(manifest, result)
@@ -508,28 +540,37 @@ def main() -> int:
     parser.add_argument("url")
     parser.add_argument("--output", type=Path, help="directorio exacto de salida")
     parser.add_argument("--slide", type=positive, help="índice de la única lámina solicitada")
-    parser.add_argument("--expected-count", type=positive, help="recuento comprobado independientemente en Instagram")
+    parser.add_argument("--expected-count", type=positive, help="recuento comprobado en la publicación")
     parser.add_argument("--browser-bundle", type=Path, help="manifiesto local de medios obtenidos en el navegador")
     parser.add_argument("--mac", action="store_true", help="prepara MP4 para QuickTime con los originales de conversiones")
+    parser.add_argument("--identify", action="store_true", help="muestra plataforma, identificador y URL sin descargar")
     args = parser.parse_args()
     if args.slide and args.expected_count and args.slide > args.expected_count:
         parser.error("--slide supera el recuento verificado")
     try:
-        url, kind, code = normalize(args.url)
-        required = ("ffmpeg", "ffprobe") if args.browser_bundle else ("gallery-dl", "ffmpeg", "ffprobe")
+        source = identify(args.url)
+        if args.identify:
+            print(json.dumps(vars(source), ensure_ascii=False))
+            return 0
+        if source.platform == "LinkedIn" and args.slide and not args.browser_bundle and args.expected_count != 1:
+            raise ValueError("Verifica la posición de LinkedIn en el navegador e importa la lámina con --browser-bundle.")
+        required = ["ffmpeg", "ffprobe"]
+        if not args.browser_bundle and source.engine != "browser":
+            required.append(source.engine)
         missing = [tool for tool in required if not shutil.which(tool)]
         if missing:
             raise ValueError(f"Faltan dependencias: {', '.join(missing)}")
-        base = args.output or (Path.home() / "Downloads" / "Instagram" / code)
+        base = args.output or (Path.home() / "Downloads" / source.platform / source.code)
         # Selections use a subfolder by default so they cannot replace a full package.
         folder = (base / f"lamina-{args.slide:02}" if args.slide and args.output is None else base).expanduser().resolve()
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with (folder / ".instagram.lock").open("a") as lock:
+        namespace = "instagram" if source.platform == "Instagram" else "media"
+        with (folder / f".{namespace}.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("Ya hay una descarga en curso para este destino") from None
-            return download(args, folder, folder / ".instagram-cache", url, kind, code)
+            return download(args, folder, folder / f".{namespace}-cache", source)
     except (ValueError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

@@ -13,8 +13,10 @@ Execute frontier-AI implementation plans safely inside OpenCode using non-fronti
 ### [Repo First Defense](./repo-first-defense)
 Defensive audit skill for AI-native repositories. Use it to check for supply chain risks, npm/pnpm malicious packages, leaked secrets, prompt injection in instructions, prompts, skills, and MCP configs, unsafe GitHub Actions setups, and general repository security hardening before production or deployment.
 
-### [Instagram Downloader](./instagram-downloader)
-Download photos, reels, and full carousels from an Instagram post with Codex. Keep the original order and available audio, record the post metadata, and verify that every item decodes. Supports an existing browser session when Instagram requires sign-in.
+### [Media Downloader](./media-downloader)
+Download and verify photos, videos, and carousels from Instagram, X, LinkedIn,
+YouTube, and other sites with Codex. Keep the original order, media, and
+available post metadata. Use the browser session for posts that require it.
 
 ---
 
