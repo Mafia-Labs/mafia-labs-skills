@@ -13,23 +13,58 @@ Descarga los medios de una publicación como archivos individuales y genera un `
 
 ## Instalación
 
-Copia la carpeta completa en `~/.agents/skills/media-downloader/`. Usa Python 3.11 o posterior en macOS o Linux, y FFmpeg con FFprobe. Instala gallery-dl y yt-dlp según las redes que uses. Para YouTube, prepara un entorno JavaScript compatible y los componentes EJS que requiera tu distribución de yt-dlp. [Guía oficial de EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
+Copia la carpeta completa en `~/.agents/skills/media-downloader/`. Usa Python 3.11 o posterior en macOS, Windows o Linux. Ten disponibles FFmpeg y FFprobe en el PATH. Instala gallery-dl y yt-dlp según las redes que uses. Para YouTube, prepara un entorno JavaScript compatible y los componentes EJS que requiera tu distribución de yt-dlp. [Guía oficial de EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS)
+
+**macOS**
 
 ```bash
 brew install ffmpeg gallery-dl yt-dlp deno
 ```
 
+**Windows**
+
+Instala Python 3.11 o posterior y una compilación de FFmpeg que incluya
+`ffprobe` y el codificador `libx264`. Añade los ejecutables al PATH y abre una
+nueva ventana de PowerShell. [Descargas de FFmpeg](https://ffmpeg.org/download.html)
+
+```powershell
+py -3 -m pip install --user gallery-dl "yt-dlp[default]"
+Get-Command ffmpeg, ffprobe, gallery-dl, yt-dlp
+py -3 "$HOME/.agents/skills/media-downloader/scripts/download.py" "URL" --compatible-mp4
+```
+
+Si PowerShell no encuentra los motores instalados con pip, añade el directorio
+`Scripts` de esa instalación de Python al PATH. Para YouTube instala Deno o un
+entorno JavaScript compatible según la guía de EJS.
+
 ## Uso
 
 ```bash
 python3 ~/.agents/skills/media-downloader/scripts/download.py 'URL'
-python3 ~/.agents/skills/media-downloader/scripts/download.py 'URL' --output ./fuentes --mac
+python3 ~/.agents/skills/media-downloader/scripts/download.py 'URL' --output ./fuentes --compatible-mp4
 python3 ~/.agents/skills/media-downloader/scripts/download.py 'URL' --identify
 ```
 
 La ruta por defecto es `~/Downloads/PLATAFORMA/ID/`. `--slide N` selecciona una pieza y usa una subcarpeta por defecto. `--expected-count N` registra un recuento comprobado en la publicación. El script transmite esa cantidad a la validación, por lo que no debe estimarse.
 
-Las imágenes conservan el archivo servido. El vídeo y el audio se descargan juntos o se unen por copia de pistas. Con `--mac` se entrega MP4 H.264 de 8 bits y audio AAC cuando hay audio, con `faststart`. Si se requiere procesado, el original se conserva en `.originales/`. FFmpeg debe poder decodificar los medios antes de que se entreguen.
+Las imágenes conservan el archivo servido. El vídeo y el audio se descargan
+juntos o se unen por copia de pistas.
+
+### MP4 compatible
+
+`--compatible-mp4` prepara un MP4 H.264 de 8 bits (`yuv420p`) con
+`faststart` y audio AAC si el vídeo tiene audio. `--mac` sigue funcionando
+como alias. Las pistas compatibles se copian y el material procesado se
+conserva en `.originales/`.
+
+- En **macOS**, usa VideoToolbox si hay que recodificar el vídeo y el entorno
+  permite acceder al codificador de Apple. Si el codificador falla o no
+  está disponible, usa libx264 automáticamente.
+- En **Windows y Linux**, el mismo comando usa libx264 por software.
+  Solo lo necesita cuando el vídeo original requiere recodificación.
+
+La salida indica el codificador. En vídeos largos o 4K, deja el proceso en
+segundo plano hasta que termine la comprobación con FFmpeg.
 
 Los resultados completos se reutilizan si coincide su hash. Un resultado incompleto de gallery-dl conserva los archivos válidos para poder reintentar. El código de salida es 0 para completo, 2 para bloqueado, incompleto o sin recuento verificado y 1 para errores locales.
 
@@ -60,6 +95,8 @@ python3 ~/.agents/skills/media-downloader/scripts/transcribe.py ./clip.mp4
   multilingüe en la caché de whisper.cpp o HyperFrames, se puede reutilizar.
   También puedes indicar `--model /ruta/ggml-small.bin` o `MEDIA_WHISPER_MODEL`.
   El script no instala paquetes ni descarga modelos durante la transcripción.
+  En Windows, usa `py -3` y añade `whisper-cli.exe` al PATH si vas a
+  transcribir audio local. Las pistas de la plataforma solo requieren yt-dlp.
   [Modelos oficiales de whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/master/models)
 
 ## Descarga desde el navegador

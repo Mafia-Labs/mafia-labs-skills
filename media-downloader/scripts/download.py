@@ -4,8 +4,9 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
-import fcntl
+import errno
 import hashlib
 import json
 import math
@@ -43,7 +44,7 @@ STATUSES = {
 }
 
 
-def run(command: list[str], timeout: int = 180, env: dict | None = None) -> subprocess.CompletedProcess:
+def run(command: list[str], timeout: int | None = 180, env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
 
@@ -57,14 +58,15 @@ def read_json(path: Path) -> dict:
 
 
 def write_json(path: Path, value: dict) -> None:
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-        staged = Path(stream.name)
-        try:
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            staged = Path(stream.name)
             json.dump(value, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
-            stream.flush()
-            staged.replace(path)
-        finally:
+        staged.replace(path)
+    finally:
+        if staged is not None:
             staged.unlink(missing_ok=True)
 
 
@@ -92,10 +94,11 @@ def classify(result: subprocess.CompletedProcess) -> str:
     return "ok" if result.returncode == 0 else "extractor_error"
 
 
-def invoke(command: list[str], attempts: list[dict], engine: str, env: dict | None = None) -> str:
+def invoke(command: list[str], attempts: list[dict], engine: str, env: dict | None = None,
+           *, timeout: int | None = 180) -> str:
     for attempt in range(2):
         try:
-            state = classify(run(command, env=env))
+            state = classify(run(command, timeout=timeout, env=env))
         except subprocess.TimeoutExpired:
             state = "temporary_error"
         attempts.append({"engine": engine, "result": state})
@@ -200,7 +203,7 @@ def validate(path: Path, kind: str, expected_audio: bool | None = None) -> dict:
                       has_audio=bool(audios), audio_codecs=[a.get("codec_name") for a in audios],
                       source_audio_expected=expected_audio, pixel_format=video.get("pix_fmt"),
                       extension=path.suffix.lower().lstrip("."))
-    if run([*command, "-f", "null", "-"], timeout=240).returncode:
+    if run([*command, "-f", "null", "-"], timeout=None).returncode:
         raise ValueError("el contenido no se puede decodificar")
     return result
 
@@ -268,7 +271,7 @@ def yt_video(source: Source, work: Path, attempts: list[dict]) -> tuple[dict, li
     code = source.code
     command = [*yt_command(source), "--write-info-json", "--format", "bv*+ba/b",
                "-o", str(work / "asset.%(ext)s"), "--", source.url]
-    if invoke(command, attempts, "yt-dlp") != "ok":
+    if invoke(command, attempts, "yt-dlp", timeout=None) != "ok":
         return {}, []
     info = read_json(work / "asset.info.json")
     extracted_id = info.get("display_id") if source.platform == "X" else info.get("id")
@@ -381,13 +384,15 @@ def deliver(args, folder: Path, candidates: list, previous: dict) -> tuple[list[
                 with tempfile.TemporaryDirectory(dir=folder, prefix=".mac-") as staging:
                     local = Path(staging) / path.name
                     shutil.copy2(path, local)
-                    ready = ensure_mac_mp4(local, "ffmpeg", "ffprobe", quiet=True)
+                    ready = ensure_mac_mp4(local, "ffmpeg", "ffprobe")
                     if (Path(staging) / ".originales").exists():
                         backup = folder / ".originales"
                         backup.mkdir(mode=0o700, exist_ok=True)
                         original_name = f"{index:02}-{digest_source[:12]}{path.suffix}"
                         place(path, backup / original_name, digest_source, {})
-                    properties = validate(ready, kind, expected_audio)
+                    # A compatible input has already been decoded above.
+                    if (Path(staging) / ".originales").exists():
+                        properties = validate(ready, kind, expected_audio)
                     checksum = digest(ready)
                     name = f"{index:02}.mp4"
                     place(ready, folder / name, checksum, old_files)
@@ -538,6 +543,26 @@ def positive(value: str) -> int:
     return number
 
 
+@contextmanager
+def lock_destination(path: Path):
+    with path.open("a+b") as lock:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                raise ValueError("Ya hay una descarga en curso para este destino") from None
+            raise
+        # Closing the handle releases the lock. Keep the lock file in place so
+        # another process cannot acquire a lock on a different file.
+        yield
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
@@ -545,7 +570,8 @@ def main() -> int:
     parser.add_argument("--slide", type=positive, help="índice de la única lámina solicitada")
     parser.add_argument("--expected-count", type=positive, help="recuento comprobado en la publicación")
     parser.add_argument("--browser-bundle", type=Path, help="manifiesto local de medios obtenidos en el navegador")
-    parser.add_argument("--mac", action="store_true", help="prepara MP4 para QuickTime con los originales de conversiones")
+    parser.add_argument("--compatible-mp4", "--mac", dest="mac", action="store_true",
+                        help="prepara MP4 H.264/AAC para macOS y Windows y conserva el original")
     parser.add_argument("--identify", action="store_true", help="muestra plataforma, identificador y URL sin descargar")
     args = parser.parse_args()
     if args.slide and args.expected_count and args.slide > args.expected_count:
@@ -568,11 +594,7 @@ def main() -> int:
         folder = (base / f"lamina-{args.slide:02}" if args.slide and args.output is None else base).expanduser().resolve()
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         namespace = "instagram" if source.platform == "Instagram" else "media"
-        with (folder / f".{namespace}.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise ValueError("Ya hay una descarga en curso para este destino") from None
+        with lock_destination(folder / f".{namespace}.lock"):
             return download(args, folder, folder / f".{namespace}-cache", source)
     except (ValueError, OSError) as error:
         print(f"Error: {error}", file=sys.stderr)
